@@ -21,7 +21,7 @@ http://:8080 {
     }
   }
   route {
-    header Cache-Control "public, max-age=3600, s-maxage=14400"
+    header Cache-Control "public, max-age=%s"
     @s path *.js *.png
     cache @s {
       badger {
@@ -34,7 +34,7 @@ http://:8080 {
     reverse_proxy 127.0.0.1:9000
   }
 }
-""" % (GLOBAL, CONF, "5s" if SHORT else "60s", "60s" if SHORT else "4h"))
+""" % (GLOBAL, "60" if SHORT else "31536000" if "year" in MODE else "14400", CONF, "5s" if SHORT else "60s", "60s" if SHORT else "4h"))
 os.makedirs("/tmp/cache", exist_ok=True)
 subprocess.Popen([sys.executable, "cachemem/origin.py"])
 G = {"default": None, "small": None, "limit2": "2g"}.get(MODE, "3g")
@@ -78,7 +78,7 @@ while time.time() - t0 < 900:
             except Exception as e: print("prof", e)
         dumped += 1
     if a > 11000: print("RUNAWAY"); break
-    if (st["bytes"] >> 20) > (6000 if SHORT else 2200): break
+    if (st["bytes"] >> 20) > (6000 if SHORT or "year" in MODE else 2200): break
     time.sleep(.3)
 stop = True
 time.sleep(1)
