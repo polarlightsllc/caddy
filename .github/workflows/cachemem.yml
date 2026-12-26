@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [fixshortlife30mem64, fixshortlife45mem64]
+        mode: [fixshortlife30mem64, fixshortlife30mem64big]
         os: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@v4

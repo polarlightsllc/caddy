@@ -46,11 +46,11 @@ http://:8080 {
 	# The value goes on as ${1}: map does not resolve a placeholder in an output.
 	map {origin_cache_control} {edge_cache_control} {
 		~(?i)^(.*(?:no-store|private|no-cache=).*)$ "${1}"
-		~(?i)^(.*s-maxage="?(?:\\d{1,4}|1[0-3]\\d{3})\\b.*)$ "${1}"
+		~(?i)^(.*s-maxage="?(?:\\d{1,4}|[1-3]\\d{4}|4[0-3]\\d{3})\\b.*)$ "${1}"
 		~(?i)^(?:.*no-cache.*s-maxage="?\\d{5,}.*|.*s-maxage="?\\d{5,}.*no-cache.*)$ "no-cache, max-age=%s"
 		~(?i)^.*s-maxage="?\\d{5,}.*$ "max-age=%s"
 		# Of two max-age the last one counts, so any short one leaves all as it is.
-		~(?i)^(.*max-age="?(?:\\d{1,4}|1[0-4]\\d{3})\\b.*)$ "${1}"
+		~(?i)^(.*max-age="?(?:\\d{1,4}|[1-3]\\d{4}|4[0-3]\\d{3})\\b.*)$ "${1}"
 		~(?i)^(?:.*no-cache.*max-age="?\\d{5,}.*|.*max-age="?\\d{5,}.*no-cache.*)$ "no-cache, max-age=%s"
 		~(?i)^.*max-age="?\\d{5,}.*$ "max-age=%s"
 		~^(.+)$ "${1}"
