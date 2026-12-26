@@ -6,7 +6,7 @@ CONF = {"default": "", "small": """configuration {
           NumMemtables 2
         }""", "limit": "", "limit2": "", "kill": ""}.get(MODE, "")
 FIX = MODE.startswith("fix"); SHORT = "short" in MODE; BIG = "big" in MODE
-GLOBAL = "cache {\n    disable_surrogate_key\n  }" if FIX else ""
+GLOBAL = "cache {\n    disable_surrogate_key\n    max_cacheable_body_bytes 1000000\n  }" if FIX else ""
 open("/tmp/Caddyfile", "w").write("""{
   admin 127.0.0.1:2019
   order encode before cache
@@ -21,7 +21,7 @@ http://:8080 {
     }
   }
   route {
-    header Cache-Control "public, max-age=%s"
+    header -Souin-Cache-Control
     @s path *.js *.png
     cache @s {
       badger {
@@ -31,11 +31,26 @@ http://:8080 {
       stale %s
       ttl %s
     }
-    reverse_proxy 127.0.0.1:9000
+    reverse_proxy 127.0.0.1:9000 {
+      handle_response {
+        map {rp.header.Cache-Control} {edge_ttl} {
+          ~(?i)(no-store|no-cache|private) ""
+          ~(?i)s-maxage="?\\d{1,4}\\b ""
+          ~(?i)(max-age|s-maxage)="?\\d{5,} "public, max-age=60"
+          default ""
+        }
+        header {
+          Souin-Cache-Control {edge_ttl}
+          defer
+        }
+        copy_response
+      }
+    }
   }
 }
-""" % (GLOBAL, "60" if SHORT else "31536000" if "year" in MODE else "14400", CONF, "5s" if SHORT else "60s", "60s" if SHORT else "4h"))
+""" % (GLOBAL, CONF, "5s", "60s"))
 os.makedirs("/tmp/cache", exist_ok=True)
+os.environ["CC"] = "public, max-age=31536000, immutable"
 subprocess.Popen([sys.executable, "cachemem/origin.py"])
 G = {"default": None, "small": None, "limit2": "2g"}.get(MODE, "3g")
 lim = ["--memory", G, "--memory-swap", G, "--restart", "always", "--cpus", "2"] if G else []
@@ -78,13 +93,16 @@ while time.time() - t0 < 900:
             except Exception as e: print("prof", e)
         dumped += 1
     if a > 11000: print("RUNAWAY"); break
-    if (st["bytes"] >> 20) > (6000 if SHORT or "year" in MODE else 2200): break
+    if (st["bytes"] >> 20) > (5000 if SHORT or "year" in MODE else 2200): break
     time.sleep(.3)
 stop = True
 time.sleep(1)
 def one(u):
-    with urllib.request.urlopen(urllib.request.Request(u, headers={"Host": "check.example.com"}), timeout=30) as f: f.read(); return f.headers.get("Cache-Status")
+    with urllib.request.urlopen(urllib.request.Request(u, headers={"Host": "check.example.com"}), timeout=30) as f: f.read(); return f.headers.get("Cache-Status"), f.headers.get("Cache-Control"), "LEAK" if f.headers.get("Souin-Cache-Control") is not None else ""
 for i in range(3): print("CHECK", one("http://127.0.0.1:8080/a/5000/check.js")); time.sleep(1)
+for k in ("nostore", "private", "sshort", "short"):
+    for i in range(2): print("CHECK", k, one("http://127.0.0.1:8080/%s/5000/c.js" % k)); time.sleep(1)
+for i in range(2): print("CHECK big", one("http://127.0.0.1:8080/a/1500000/c.png")); time.sleep(1)
 if SHORT:
     time.sleep(70); print("CHECK expired", one("http://127.0.0.1:8080/a/5000/check.js"))
 print("DISK", subprocess.run("sudo sh -c 'ls -laS /tmp/cache | head -12; du -sm /tmp/cache'", shell=True, capture_output=True, text=True).stdout)

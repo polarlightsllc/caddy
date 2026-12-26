@@ -1,7 +1,7 @@
 name: cachemem
 on:
   push:
-    branches: [test/cache-memory]
+    branches: [test/cache-memory, test/cache-cap]
 permissions:
   contents: read
   packages: read
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [fixshort, fixshortbig, fixyear]
+        mode: [fixshortcap, fixshortcapbig]
         os: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@v4

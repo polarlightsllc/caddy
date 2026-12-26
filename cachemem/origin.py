@@ -9,6 +9,8 @@ class H(http.server.BaseHTTPRequestHandler):
         body = (T[:n // 2] + B[o:o + n - n // 2]) if js else B[o:o + n]
         self.send_response(200)
         self.send_header("Content-Type", "application/javascript" if js else "image/png")
+        cc = {"nostore": "no-store, max-age=31536000", "private": "private, max-age=31536000", "sshort": "public, max-age=31536000, s-maxage=30", "short": "public, max-age=45"}.get(self.path.split("/")[1], os.environ.get("CC", ""))
+        if cc: self.send_header("Cache-Control", cc)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
