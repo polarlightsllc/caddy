@@ -4,7 +4,7 @@ CONF = {"default": "", "small": """configuration {
           MemTableSize 16777216
           BlockCacheSize 33554432
           NumMemtables 2
-        }""", "limit": ""}[MODE]
+        }""", "limit": "", "limit2": "", "kill": ""}[MODE]
 open("/tmp/Caddyfile", "w").write("""{
   admin 127.0.0.1:2019
   order encode before cache
@@ -34,7 +34,8 @@ http://:8080 {
 """ % CONF)
 os.makedirs("/tmp/cache", exist_ok=True)
 subprocess.Popen([sys.executable, "cachemem/origin.py"])
-lim = ["--memory", "3g", "--memory-swap", "3g", "--restart", "always"] if MODE == "limit" else []
+G = {"limit": "3g", "kill": "3g", "limit2": "2g"}.get(MODE)
+lim = ["--memory", G, "--memory-swap", G, "--restart", "always", "--cpus", "2"] if G else []
 subprocess.check_call(["docker", "run", "-d", "--name", "cad", "--network", "host", *lim, "-v", "/tmp/Caddyfile:/etc/caddy/Caddyfile", "-v", "/tmp/cache:/var/cache/caddy", IMAGE])
 time.sleep(4)
 sizes = json.load(open("cachemem/sizes.json")); st = {"bytes": 0, "n": 0, "err": 0}; stop = False; lock = threading.Lock()
@@ -57,13 +58,17 @@ def rss():
         g = lambda x: int(s.split(x + ":")[1].split()[0]) // 1024
         return g("VmRSS"), g("RssAnon"), p[1]
     except Exception: return 0, 0, p[1] if len(p) > 1 else "?"
-t0 = time.time(); peak = 0; lastp = 0; dumped = 0
+t0 = time.time(); peak = 0; lastp = 0; dumped = 0; kills = 0
 while time.time() - t0 < 900:
     r, a, rc = rss(); peak = max(peak, a)
     if time.time() - lastp > 5 or a > 2500:
         lastp = time.time()
         d = os.popen("sudo sh -c 'ls /tmp/cache | grep -c sst; du -sm /tmp/cache | cut -f1; ls /tmp/cache | grep -c mem$'").read().split()
         print("%4ds rss=%d anon=%d peak=%d restarts=%s req=%d MB=%d err=%d sst/diskMB/mem=%s" % (time.time() - t0, r, a, peak, rc, st["n"], st["bytes"] >> 20, st["err"], "/".join(d)), flush=True)
+    if MODE == "kill" and (st["bytes"] >> 20) // 230 > kills:
+        kills += 1
+        print("KILL -9 at MB", st["bytes"] >> 20, flush=True)
+        os.system("sudo kill -9 $(docker inspect -f '{{.State.Pid}}' cad)")
     if a > (2500, 6000, 99999999)[dumped]:
         for p in ("heap", "goroutine?debug=1"):
             try: open("/tmp/prof-%d-%s" % (dumped, p.split("?")[0]), "wb").write(urllib.request.urlopen("http://127.0.0.1:2019/debug/pprof/" + p, timeout=20).read())
