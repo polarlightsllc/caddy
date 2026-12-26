@@ -8,9 +8,11 @@ CONF = {"default": "", "small": """configuration {
 import re
 M = re.search(r"mem(\d+)", MODE)
 if M: CONF = "configuration {\n          MemTableSize %d\n        }" % (int(M.group(1)) << 20)
+CUT = int(re.search(r"cut(\d+)", MODE).group(1)) if "cut" in MODE else 1
+TOP, SHARE = (2000000, .007) if "real" in MODE else (CUT * 1000000, .02) if CUT > 1 else (1600000, .02 if "big" in MODE else 0)
 LIFE = "15" if "life15" in MODE else "60"
 FIX = MODE.startswith("fix"); SHORT = "short" in MODE; BIG = "big" in MODE
-GLOBAL = "cache {\n    disable_surrogate_key\n    max_cacheable_body_bytes 1000000\n  }" if FIX else ""
+GLOBAL = "cache {\n    disable_surrogate_key\n    max_cacheable_body_bytes %d\n  }" % (CUT * 1000000) if FIX else ""
 open("/tmp/Caddyfile", "w").write("""{
   admin 127.0.0.1:2019
   order encode before cache
@@ -75,7 +77,7 @@ sizes = json.load(open("cachemem/sizes.json")); st = {"bytes": 0, "n": 0, "err":
 def load(k):
     r = random.Random(k)
     while not stop:
-        n = r.randrange(1100000, 1600000) if BIG and r.random() < .02 else r.choice(sizes); e = r.choice(["js", "png"]); u = "http://127.0.0.1:8080/a/%d/%d.%s" % (n, r.randrange(10**9), e)
+        n = r.randrange(1000000, TOP) if r.random() < SHARE else r.choice(sizes); e = r.choice(["js", "png"]); u = "http://127.0.0.1:8080/a/%d/%d.%s" % (n, r.randrange(10**9), e)
         try:
             q = urllib.request.Request(u, headers={"Host": "h%d.example.com" % r.randrange(20), "Accept-Encoding": r.choice(["gzip", "zstd", "identity"])})
             with urllib.request.urlopen(q, timeout=30) as f: b = len(f.read())
@@ -121,7 +123,7 @@ for k in ("nostore", "private", "sshort", "short"):
 for i in range(2): print("CHECK big", one("http://127.0.0.1:8080/a/1500000/c.png")); time.sleep(1)
 if SHORT:
     time.sleep(70); print("CHECK expired", one("http://127.0.0.1:8080/a/5000/check.js"))
-print("DISK", subprocess.run("sudo sh -c 'ls -laS /tmp/cache | head -12; du -sm /tmp/cache'", shell=True, capture_output=True, text=True).stdout)
+print("VLOG MB", os.popen("sudo sh -c 'du -cm /tmp/cache/*.vlog | tail -1'").read().strip()); print("DISK", subprocess.run("sudo sh -c 'ls -laS /tmp/cache | head -12; du -sm /tmp/cache'", shell=True, capture_output=True, text=True).stdout)
 print("END peak anon MB", peak, "peak disk MB", dpeak, st)
 print(subprocess.run("docker logs cad 2>&1 | grep -vE 'storage|auto_https' | tail -25 | cut -c1-300", shell=True, capture_output=True, text=True).stdout)
 subprocess.run("docker kill cad", shell=True)

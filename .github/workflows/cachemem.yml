@@ -1,7 +1,7 @@
 name: cachemem
 on:
   push:
-    branches: [test/cache-memory, test/cache-cap]
+    branches: [test/cache-memory, test/cache-cap, test/cache-cutoff]
 permissions:
   contents: read
   packages: read
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [fixshortcaplife15mem64, fixshortcapbiglife15mem64]
+        mode: [fixshortlife15mem64cut5real, fixshortlife15mem64cut5, fixshortlife15mem64cut10]
         os: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@v4

@@ -1,6 +1,6 @@
 import http.server, os, random, socketserver
-B = os.urandom(1 << 21)
-T = (b"function a(b,c){return b+c};" * 40000)
+B = os.urandom(12 << 20)
+T = (b"function a(b,c){return b+c};" * 260000)
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def do_GET(self):
