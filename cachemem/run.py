@@ -5,6 +5,10 @@ CONF = {"default": "", "small": """configuration {
           BlockCacheSize 33554432
           NumMemtables 2
         }""", "limit": "", "limit2": "", "kill": ""}.get(MODE, "")
+import re
+M = re.search(r"mem(\d+)", MODE)
+if M: CONF = "configuration {\n          MemTableSize %d\n        }" % (int(M.group(1)) << 20)
+LIFE = "15" if "life15" in MODE else "60"
 FIX = MODE.startswith("fix"); SHORT = "short" in MODE; BIG = "big" in MODE
 GLOBAL = "cache {\n    disable_surrogate_key\n    max_cacheable_body_bytes 1000000\n  }" if FIX else ""
 open("/tmp/Caddyfile", "w").write("""{
@@ -36,7 +40,7 @@ http://:8080 {
         map {rp.header.Cache-Control} {edge_ttl} {
           ~(?i)(no-store|no-cache|private) ""
           ~(?i)s-maxage="?\\d{1,4}\\b ""
-          ~(?i)(max-age|s-maxage)="?\\d{5,} "public, max-age=60"
+          ~(?i)(max-age|s-maxage)="?\\d{5,} "public, max-age=%s"
           default ""
         }
         header {
@@ -48,7 +52,7 @@ http://:8080 {
     }
   }
 }
-""" % (GLOBAL, CONF, "5s", "60s"))
+""" % (GLOBAL, CONF, "5s", "60s", LIFE))
 os.makedirs("/tmp/cache", exist_ok=True)
 os.environ["CC"] = "public, max-age=31536000, immutable"
 subprocess.Popen([sys.executable, "cachemem/origin.py"])
@@ -76,12 +80,13 @@ def rss():
         g = lambda x: int(s.split(x + ":")[1].split()[0]) // 1024
         return g("VmRSS"), g("RssAnon"), p[1]
     except Exception: return 0, 0, p[1] if len(p) > 1 else "?"
-t0 = time.time(); peak = 0; lastp = 0; dumped = 0; kills = 0
+t0 = time.time(); peak = 0; dpeak = 0; lastp = 0; dumped = 0; kills = 0
 while time.time() - t0 < 900:
     r, a, rc = rss(); peak = max(peak, a)
     if time.time() - lastp > 5 or a > 2500:
         lastp = time.time()
         d = os.popen("sudo sh -c 'ls /tmp/cache | grep -c sst; du -sm /tmp/cache | cut -f1; ls /tmp/cache | grep -c mem$'").read().split()
+        dpeak = max(dpeak, int(d[1]))
         print("%4ds rss=%d anon=%d peak=%d restarts=%s req=%d MB=%d err=%d sst/diskMB/mem=%s" % (time.time() - t0, r, a, peak, rc, st["n"], st["bytes"] >> 20, st["err"], "/".join(d)), flush=True)
     if MODE == "kill" and (st["bytes"] >> 20) // 230 > kills:
         kills += 1
@@ -106,6 +111,6 @@ for i in range(2): print("CHECK big", one("http://127.0.0.1:8080/a/1500000/c.png
 if SHORT:
     time.sleep(70); print("CHECK expired", one("http://127.0.0.1:8080/a/5000/check.js"))
 print("DISK", subprocess.run("sudo sh -c 'ls -laS /tmp/cache | head -12; du -sm /tmp/cache'", shell=True, capture_output=True, text=True).stdout)
-print("END peak anon MB", peak, st)
+print("END peak anon MB", peak, "peak disk MB", dpeak, st)
 print(subprocess.run("docker logs cad 2>&1 | grep -vE 'storage|auto_https' | tail -25 | cut -c1-300", shell=True, capture_output=True, text=True).stdout)
 subprocess.run("docker kill cad", shell=True)
