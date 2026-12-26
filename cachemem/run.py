@@ -10,7 +10,7 @@ M = re.search(r"mem(\d+)", MODE)
 if M: CONF = "configuration {\n          MemTableSize %d\n        }" % (int(M.group(1)) << 20)
 CUT = int(re.search(r"cut(\d+)", MODE).group(1)) if "cut" in MODE else 1
 TOP, SHARE = (2000000, .007) if "real" in MODE else (CUT * 1000000, .02) if CUT > 1 else (1600000, .02 if "big" in MODE else 0)
-LIFE = "15" if "life15" in MODE else "60"
+LIFE = (re.search(r"life(\d+)", MODE) or [0, "60"])[1]
 FIX = MODE.startswith("fix"); SHORT = "short" in MODE; BIG = "big" in MODE
 GLOBAL = "cache {\n    disable_surrogate_key\n    max_cacheable_body_bytes %d\n  }" % (CUT * 1000000) if FIX else ""
 open("/tmp/Caddyfile", "w").write("""{
