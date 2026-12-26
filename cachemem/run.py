@@ -4,10 +4,13 @@ CONF = {"default": "", "small": """configuration {
           MemTableSize 16777216
           BlockCacheSize 33554432
           NumMemtables 2
-        }""", "limit": "", "limit2": "", "kill": ""}[MODE]
+        }""", "limit": "", "limit2": "", "kill": ""}.get(MODE, "")
+FIX = MODE.startswith("fix"); SHORT = "short" in MODE; BIG = "big" in MODE
+GLOBAL = "cache {\n    disable_surrogate_key\n  }" if FIX else ""
 open("/tmp/Caddyfile", "w").write("""{
   admin 127.0.0.1:2019
   order encode before cache
+  %s
   auto_https off
 }
 http://:8080 {
@@ -25,16 +28,16 @@ http://:8080 {
         path /var/cache/caddy
         %s
       }
-      stale 60s
-      ttl 4h
+      stale %s
+      ttl %s
     }
     reverse_proxy 127.0.0.1:9000
   }
 }
-""" % CONF)
+""" % (GLOBAL, CONF, "5s" if SHORT else "60s", "60s" if SHORT else "4h"))
 os.makedirs("/tmp/cache", exist_ok=True)
 subprocess.Popen([sys.executable, "cachemem/origin.py"])
-G = {"limit": "3g", "kill": "3g", "limit2": "2g"}.get(MODE)
+G = {"default": None, "small": None, "limit2": "2g"}.get(MODE, "3g")
 lim = ["--memory", G, "--memory-swap", G, "--restart", "always", "--cpus", "2"] if G else []
 subprocess.check_call(["docker", "run", "-d", "--name", "cad", "--network", "host", *lim, "-v", "/tmp/Caddyfile:/etc/caddy/Caddyfile", "-v", "/tmp/cache:/var/cache/caddy", IMAGE])
 time.sleep(4)
@@ -42,7 +45,7 @@ sizes = json.load(open("cachemem/sizes.json")); st = {"bytes": 0, "n": 0, "err":
 def load(k):
     r = random.Random(k)
     while not stop:
-        n = r.choice(sizes); e = r.choice(["js", "png"]); u = "http://127.0.0.1:8080/a/%d/%d.%s" % (n, r.randrange(10**9), e)
+        n = r.randrange(1100000, 1600000) if BIG and r.random() < .02 else r.choice(sizes); e = r.choice(["js", "png"]); u = "http://127.0.0.1:8080/a/%d/%d.%s" % (n, r.randrange(10**9), e)
         try:
             q = urllib.request.Request(u, headers={"Host": "h%d.example.com" % r.randrange(20), "Accept-Encoding": r.choice(["gzip", "zstd", "identity"])})
             with urllib.request.urlopen(q, timeout=30) as f: b = len(f.read())
@@ -75,9 +78,16 @@ while time.time() - t0 < 900:
             except Exception as e: print("prof", e)
         dumped += 1
     if a > 11000: print("RUNAWAY"); break
-    if (st["bytes"] >> 20) > 2200: break
+    if (st["bytes"] >> 20) > (6000 if SHORT else 2200): break
     time.sleep(.3)
 stop = True
+time.sleep(1)
+def one(u):
+    with urllib.request.urlopen(urllib.request.Request(u, headers={"Host": "check.example.com"}), timeout=30) as f: f.read(); return f.headers.get("Cache-Status")
+for i in range(3): print("CHECK", one("http://127.0.0.1:8080/a/5000/check.js")); time.sleep(1)
+if SHORT:
+    time.sleep(70); print("CHECK expired", one("http://127.0.0.1:8080/a/5000/check.js"))
+print("DISK", subprocess.run("sudo sh -c 'ls -laS /tmp/cache | head -12; du -sm /tmp/cache'", shell=True, capture_output=True, text=True).stdout)
 print("END peak anon MB", peak, st)
 print(subprocess.run("docker logs cad 2>&1 | grep -vE 'storage|auto_https' | tail -25 | cut -c1-300", shell=True, capture_output=True, text=True).stdout)
 subprocess.run("docker kill cad", shell=True)
