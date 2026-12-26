@@ -35,7 +35,7 @@ http://:8080 {
 os.makedirs("/tmp/cache", exist_ok=True)
 subprocess.Popen([sys.executable, "cachemem/origin.py"])
 lim = ["--memory", "3g", "--memory-swap", "3g", "--restart", "always"] if MODE == "limit" else []
-subprocess.check_call(["docker", "run", "-d", "--name", "c", "--network", "host", *lim, "-v", "/tmp/Caddyfile:/etc/caddy/Caddyfile", "-v", "/tmp/cache:/var/cache/caddy", IMAGE])
+subprocess.check_call(["docker", "run", "-d", "--name", "cad", "--network", "host", *lim, "-v", "/tmp/Caddyfile:/etc/caddy/Caddyfile", "-v", "/tmp/cache:/var/cache/caddy", IMAGE])
 time.sleep(4)
 sizes = json.load(open("cachemem/sizes.json")); st = {"bytes": 0, "n": 0, "err": 0}; stop = False; lock = threading.Lock()
 def load(k):
@@ -51,7 +51,7 @@ def load(k):
             time.sleep(.2)
 for k in range(8): threading.Thread(target=load, args=(k,), daemon=True).start()
 def rss():
-    p = subprocess.run(["docker", "inspect", "-f", "{{.State.Pid}} {{.RestartCount}}", "c"], capture_output=True, text=True).stdout.split()
+    p = subprocess.run(["docker", "inspect", "-f", "{{.State.Pid}} {{.RestartCount}}", "cad"], capture_output=True, text=True).stdout.split()
     try:
         s = open("/proc/%s/status" % p[0]).read()
         g = lambda x: int(s.split(x + ":")[1].split()[0]) // 1024
@@ -74,5 +74,5 @@ while time.time() - t0 < 900:
     time.sleep(.3)
 stop = True
 print("END peak anon MB", peak, st)
-print(subprocess.run("docker logs c 2>&1 | grep -vE 'storage|auto_https' | tail -25 | cut -c1-300", shell=True, capture_output=True, text=True).stdout)
-subprocess.run("docker kill c", shell=True)
+print(subprocess.run("docker logs cad 2>&1 | grep -vE 'storage|auto_https' | tail -25 | cut -c1-300", shell=True, capture_output=True, text=True).stdout)
+subprocess.run("docker kill cad", shell=True)
