@@ -37,22 +37,29 @@ http://:8080 {
     }
     reverse_proxy 127.0.0.1:9000 {
       handle_response {
-        map {rp.header.Cache-Control} {edge_ttl} {
-          ~(?i)(no-store|no-cache|private) ""
-          ~(?i)s-maxage="?\\d{1,4}\\b ""
-          ~(?i)(max-age|s-maxage)="?\\d{5,} "public, max-age=%s"
-          default ""
-        }
-        header {
-          Souin-Cache-Control {edge_ttl}
-          defer
-        }
+	map "{rp.header.Souin-Cache-Control}|{rp.header.Surrogate-Control}|{rp.header.Cdn-Cache-Control}|{rp.header.Cache-Control}" {origin_cache_control} {
+		~^\\|*([^|]+) "${1}"
+		default ""
+	}
+	# The value goes on as ${1}: map does not resolve a placeholder in an output.
+	map {origin_cache_control} {edge_cache_control} {
+		~(?i)^(.*(?:no-store|no-cache|private).*)$ "${1}"
+		~(?i)^(.*s-maxage="?(?:\\d{1,4}|1[0-3]\\d{3})\\b.*)$ "${1}"
+		~(?i)^.*s-maxage="?\\d{5,}.*$ "max-age=%s"
+		~(?i)^.*max-age="?(?:\\d{6,}|1[5-9]\\d{3}|[2-9]\\d{4}).*$ "max-age=%s"
+		~^(.+)$ "${1}"
+		default ""
+	}
+	header {
+		Souin-Cache-Control {edge_cache_control}
+		defer
+	}
         copy_response
       }
     }
   }
 }
-""" % (GLOBAL, CONF, "5s", "60s", LIFE))
+""" % (GLOBAL, CONF, "5s", "60s", LIFE, LIFE))
 os.makedirs("/tmp/cache", exist_ok=True)
 os.environ["CC"] = "public, max-age=31536000, immutable"
 subprocess.Popen([sys.executable, "cachemem/origin.py"])
