@@ -1,0 +1,78 @@
+import json, os, random, subprocess, sys, threading, time, urllib.request
+MODE, IMAGE = sys.argv[1], sys.argv[2]
+CONF = {"default": "", "small": """configuration {
+          MemTableSize 16777216
+          BlockCacheSize 33554432
+          NumMemtables 2
+        }""", "limit": ""}[MODE]
+open("/tmp/Caddyfile", "w").write("""{
+  admin 127.0.0.1:2019
+  order encode before cache
+  auto_https off
+}
+http://:8080 {
+  encode zstd gzip {
+    minimum_length 1024
+    match {
+      header Content-Type application/javascript*
+    }
+  }
+  route {
+    header Cache-Control "public, max-age=3600, s-maxage=14400"
+    @s path *.js *.png
+    cache @s {
+      badger {
+        path /var/cache/caddy
+        %s
+      }
+      stale 60s
+      ttl 4h
+    }
+    reverse_proxy 127.0.0.1:9000
+  }
+}
+""" % CONF)
+os.makedirs("/tmp/cache", exist_ok=True)
+subprocess.Popen([sys.executable, "cachemem/origin.py"])
+lim = ["--memory", "3g", "--memory-swap", "3g", "--restart", "always"] if MODE == "limit" else []
+subprocess.check_call(["docker", "run", "-d", "--name", "c", "--network", "host", *lim, "-v", "/tmp/Caddyfile:/etc/caddy/Caddyfile", "-v", "/tmp/cache:/var/cache/caddy", IMAGE])
+time.sleep(4)
+sizes = json.load(open("cachemem/sizes.json")); st = {"bytes": 0, "n": 0, "err": 0}; stop = False; lock = threading.Lock()
+def load(k):
+    r = random.Random(k)
+    while not stop:
+        n = r.choice(sizes); e = r.choice(["js", "png"]); u = "http://127.0.0.1:8080/a/%d/%d.%s" % (n, r.randrange(10**9), e)
+        try:
+            q = urllib.request.Request(u, headers={"Host": "h%d.example.com" % r.randrange(20), "Accept-Encoding": r.choice(["gzip", "zstd", "identity"])})
+            with urllib.request.urlopen(q, timeout=30) as f: b = len(f.read())
+            with lock: st["bytes"] += n; st["n"] += 1
+        except Exception:
+            with lock: st["err"] += 1
+            time.sleep(.2)
+for k in range(8): threading.Thread(target=load, args=(k,), daemon=True).start()
+def rss():
+    p = subprocess.run(["docker", "inspect", "-f", "{{.State.Pid}} {{.RestartCount}}", "c"], capture_output=True, text=True).stdout.split()
+    try:
+        s = open("/proc/%s/status" % p[0]).read()
+        g = lambda x: int(s.split(x + ":")[1].split()[0]) // 1024
+        return g("VmRSS"), g("RssAnon"), p[1]
+    except Exception: return 0, 0, p[1] if len(p) > 1 else "?"
+t0 = time.time(); peak = 0; lastp = 0; dumped = 0
+while time.time() - t0 < 900:
+    r, a, rc = rss(); peak = max(peak, a)
+    if time.time() - lastp > 5 or a > 2500:
+        lastp = time.time()
+        d = os.popen("sudo sh -c 'ls /tmp/cache | grep -c sst; du -sm /tmp/cache | cut -f1; ls /tmp/cache | grep -c mem$'").read().split()
+        print("%4ds rss=%d anon=%d peak=%d restarts=%s req=%d MB=%d err=%d sst/diskMB/mem=%s" % (time.time() - t0, r, a, peak, rc, st["n"], st["bytes"] >> 20, st["err"], "/".join(d)), flush=True)
+    if a > (2500, 6000, 99999999)[dumped]:
+        for p in ("heap", "goroutine?debug=1"):
+            try: open("/tmp/prof-%d-%s" % (dumped, p.split("?")[0]), "wb").write(urllib.request.urlopen("http://127.0.0.1:2019/debug/pprof/" + p, timeout=20).read())
+            except Exception as e: print("prof", e)
+        dumped += 1
+    if a > 11000: print("RUNAWAY"); break
+    if (st["bytes"] >> 20) > 2200: break
+    time.sleep(.3)
+stop = True
+print("END peak anon MB", peak, st)
+print(subprocess.run("docker logs c 2>&1 | grep -vE 'storage|auto_https' | tail -25 | cut -c1-300", shell=True, capture_output=True, text=True).stdout)
+subprocess.run("docker kill c", shell=True)

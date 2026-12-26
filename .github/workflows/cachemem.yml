@@ -1,0 +1,27 @@
+name: cachemem
+on:
+  push:
+    branches: [test/cache-memory]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [default, small, limit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: echo "${{ github.token }}" | docker login ghcr.io -u x --password-stdin
+      - run: python3 cachemem/run.py ${{ matrix.mode }} ghcr.io/polarlightsllc/caddy-gcp:v1.6.2
+      - if: always()
+        run: |
+          for f in /tmp/prof-*-heap; do [ -f "$f" ] && echo "== $f" && go tool pprof -sample_index=inuse_space -top -cum -nodecount=45 "$f"; done || true
+          for f in /tmp/prof-*-goroutine; do [ -f "$f" ] && echo "== $f" && head -60 "$f"; done || true
